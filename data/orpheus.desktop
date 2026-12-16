@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Orpheus
+GenericName=Song trainer
+Comment=Learn songs by ear: stems, slow-down, tab and sheet music, jam-along and tuner
+Exec=orpheus
+Icon=orpheus
+Terminal=false
+Categories=AudioVideo;Audio;Music;Education;
+Keywords=transcribe;tab;tablature;sheet music;stems;demucs;slow down;tuner;practice;jam;guitar;bass;drums;

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="26" fill="#14151b"/>
+  <!-- a lyre: two curved arms, a crossbar and strings -->
+  <path d="M40 100 C22 84 24 52 36 34 C40 28 46 26 48 32 C50 38 44 42 44 52 C44 66 50 78 58 86"
+        fill="none" stroke="#e0a848" stroke-width="7" stroke-linecap="round"/>
+  <path d="M88 100 C106 84 104 52 92 34 C88 28 82 26 80 32 C78 38 84 42 84 52 C84 66 78 78 70 86"
+        fill="none" stroke="#e0a848" stroke-width="7" stroke-linecap="round"/>
+  <line x1="38" y1="40" x2="90" y2="40" stroke="#e0a848" stroke-width="6" stroke-linecap="round"/>
+  <path d="M40 100 Q64 112 88 100" fill="none" stroke="#e0a848" stroke-width="7" stroke-linecap="round"/>
+  <g stroke="#6fb8e8" stroke-width="2.2">
+    <line x1="54" y1="40" x2="56" y2="102"/>
+    <line x1="61" y1="40" x2="62" y2="104"/>
+    <line x1="67" y1="40" x2="66" y2="104"/>
+    <line x1="74" y1="40" x2="72" y2="102"/>
+  </g>
+</svg>
