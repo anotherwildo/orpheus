@@ -17,7 +17,13 @@ mkdir -p "$HOME/.local/bin" "$HOME/.clap" "$HOME/.vst3" \
 install -m 0755 "$src/Orpheus" "$HOME/.local/bin/orpheus"
 cp -f "$src/Orpheus.clap" "$HOME/.clap/"
 rm -rf "$HOME/.vst3/Orpheus.vst3"
-cp -r "$src/Orpheus.vst3" "$HOME/.vst3/"
+if [ -d "$src/Orpheus.vst3" ]; then
+    cp -r "$src/Orpheus.vst3" "$HOME/.vst3/"
+else
+    # the release zip ships the plugin library once; the VST3 bundle is the same file
+    mkdir -p "$HOME/.vst3/Orpheus.vst3/Contents/x86_64-linux"
+    cp -f "$src/Orpheus.clap" "$HOME/.vst3/Orpheus.vst3/Contents/x86_64-linux/Orpheus.so"
+fi
 d=data; [ -e orpheus.desktop ] && d=.
 cp -f "$d/orpheus.desktop" "$HOME/.local/share/applications/"
 cp -f "$d/orpheus.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/"
