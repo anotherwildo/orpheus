@@ -159,12 +159,12 @@ impl Instrument {
             Instrument::Drums => "Drums",
             Instrument::Keys => "Keys",
             Instrument::Vocals => "Vocals",
-            Instrument::Trumpet => "Trumpet in B♭",
+            Instrument::Trumpet => "Trumpet in Bb",
             Instrument::Trombone => "Trombone",
-            Instrument::AltoSax => "Alto sax in E♭",
-            Instrument::TenorSax => "Tenor sax in B♭",
-            Instrument::BariSax => "Baritone sax in E♭",
-            Instrument::Clarinet => "Clarinet in B♭",
+            Instrument::AltoSax => "Alto sax in Eb",
+            Instrument::TenorSax => "Tenor sax in Bb",
+            Instrument::BariSax => "Baritone sax in Eb",
+            Instrument::Clarinet => "Clarinet in Bb",
             Instrument::Flute => "Flute",
             Instrument::FrenchHorn => "Horn in F",
         }
@@ -198,7 +198,7 @@ impl Instrument {
             Instrument::Guitar6 => vec![
                 ("Standard (E A D G B E)", vec![40, 45, 50, 55, 59, 64]),
                 ("Drop D", vec![38, 45, 50, 55, 59, 64]),
-                ("E♭ standard", vec![39, 44, 49, 54, 58, 63]),
+                ("Eb standard", vec![39, 44, 49, 54, 58, 63]),
                 ("D standard", vec![38, 43, 48, 53, 57, 62]),
                 ("Drop C", vec![36, 43, 48, 53, 57, 62]),
                 ("Open G", vec![38, 43, 50, 55, 59, 62]),
@@ -212,7 +212,7 @@ impl Instrument {
             Instrument::Bass4 => vec![
                 ("Standard (E A D G)", vec![28, 33, 38, 43]),
                 ("Drop D", vec![26, 33, 38, 43]),
-                ("E♭ standard", vec![27, 32, 37, 42]),
+                ("Eb standard", vec![27, 32, 37, 42]),
                 ("D standard", vec![26, 31, 36, 41]),
             ],
             Instrument::Bass5 => vec![
@@ -304,7 +304,7 @@ impl Instrument {
             Instrument::Trumpet
             | Instrument::Clarinet
             | Instrument::TenorSax
-            | Instrument::Trombone => vec![58], // concert B♭
+            | Instrument::Trombone => vec![58], // concert Bb
             Instrument::AltoSax | Instrument::BariSax => vec![61, 58],
             Instrument::Flute => vec![70, 69],
             Instrument::FrenchHorn => vec![65, 58],
@@ -327,7 +327,7 @@ impl Instrument {
 }
 
 pub const NOTE_NAMES: [&str; 12] = [
-    "C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B",
+    "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
 ];
 
 pub fn note_name(p: u8) -> String {

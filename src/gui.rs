@@ -98,6 +98,7 @@ pub fn create(sh: Arc<Shared>, state: Arc<EguiState>) -> Option<Box<dyn Editor>>
         |ctx, _| style(ctx),
         move |ctx, _setter, st| {
             ctx.request_repaint();
+            apply_zoom(ctx, &sh);
             let v = sh.song_version.load(Ordering::Relaxed);
             if v != st.seen_version {
                 st.seen_version = v;
@@ -120,7 +121,11 @@ pub fn create(sh: Arc<Shared>, state: Arc<EguiState>) -> Option<Box<dyn Editor>>
                     Tab::Library => library(ui, &sh, st),
                     Tab::Practice => practice(ui, &sh, st),
                     Tab::Tuner => tuner_tab(ui, &sh, st),
-                    Tab::Settings => settings(ui, &sh),
+                    Tab::Settings => {
+                        egui::ScrollArea::vertical()
+                            .id_salt("settings")
+                            .show(ui, |ui| settings(ui, &sh));
+                    }
                 });
         },
     )
@@ -135,7 +140,96 @@ fn style(ctx: &egui::Context) {
     s.visuals.widgets.inactive.weak_bg_fill = CELL;
     s.spacing.item_spacing = Vec2::new(6.0, 5.0);
     s.spacing.slider_width = 120.0;
+    // egui's "small" text (9 pt) is hard to read; keep it only a little
+    // smaller than body text
+    s.text_styles
+        .insert(egui::TextStyle::Small, FontId::proportional(11.5));
     ctx.set_style(s);
+    // Ctrl +/- are handled by apply_zoom so the size is remembered.
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
+}
+
+pub const MIN_SCALE: f32 = 0.75;
+pub const MAX_SCALE: f32 = 3.0;
+
+fn set_scale(sh: &Shared, scale: f32) {
+    sh.app.lock().ui_scale = ((scale * 20.0).round() / 20.0).clamp(MIN_SCALE, MAX_SCALE);
+}
+
+/// Size everything: the chosen interface size times, with "grow with the
+/// window" on, how much bigger the window is than the default layout.
+fn apply_zoom(ctx: &egui::Context, sh: &Shared) {
+    let (bigger, smaller, reset) = ctx.input_mut(|i| {
+        use egui::{Key, KeyboardShortcut, Modifiers};
+        let sc = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
+        (
+            i.consume_shortcut(&sc(Key::Plus)) || i.consume_shortcut(&sc(Key::Equals)),
+            i.consume_shortcut(&sc(Key::Minus)),
+            i.consume_shortcut(&sc(Key::Num0)),
+        )
+    });
+    let scale = sh.app.lock().ui_scale;
+    if bigger {
+        set_scale(sh, scale + 0.1);
+    } else if smaller {
+        set_scale(sh, scale - 0.1);
+    } else if reset {
+        set_scale(sh, 1.0);
+    }
+    let (scale, fit) = {
+        let a = sh.app.lock();
+        (a.ui_scale.clamp(MIN_SCALE, MAX_SCALE), a.ui_fit)
+    };
+    let zoom = ctx.zoom_factor();
+    // the window's size before zooming
+    let window = ctx.screen_rect().size() * zoom;
+    let grow = if fit {
+        (window.x / WIDTH as f32)
+            .min(window.y / HEIGHT as f32)
+            .clamp(1.0, 4.0)
+    } else {
+        1.0
+    };
+    let target = scale * grow;
+    if (target - zoom).abs() > 0.005 {
+        ctx.set_zoom_factor(target);
+    }
+}
+
+/// The interface-size controls (top bar and Settings).
+/// `rtl`: the layout runs right to left, so add them in reverse.
+fn size_buttons(ui: &mut egui::Ui, sh: &Shared, rtl: bool) {
+    let scale = sh.app.lock().ui_scale;
+    let mut parts: [Box<dyn FnOnce(&mut egui::Ui)>; 3] = [
+        Box::new(|ui| {
+            if ui
+                .add_enabled(scale > MIN_SCALE, egui::Button::new(RichText::new("A−").size(13.0)))
+                .on_hover_text("Smaller text and controls (Ctrl −)")
+                .clicked()
+            {
+                set_scale(sh, scale - 0.1);
+            }
+        }),
+        Box::new(|ui| {
+            ui.label(RichText::new(format!("{:.0}%", scale * 100.0)).color(DIM))
+                .on_hover_text("Interface size. Ctrl 0 puts it back to 100%.");
+        }),
+        Box::new(|ui| {
+            if ui
+                .add_enabled(scale < MAX_SCALE, egui::Button::new(RichText::new("A+").size(17.0)))
+                .on_hover_text("Bigger text and controls (Ctrl +)")
+                .clicked()
+            {
+                set_scale(sh, scale + 0.1);
+            }
+        }),
+    ];
+    if rtl {
+        parts.reverse();
+    }
+    for p in parts {
+        p(ui);
+    }
 }
 
 fn frame(fill: Color32) -> egui::Frame {
@@ -239,16 +333,19 @@ fn top_bar(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui) {
             }
         }
         let job = sh.job.lock().clone();
-        if job.running {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // right to left, so the buttons go in reverse
+            size_buttons(ui, sh, true);
+            if job.running {
+                ui.separator();
                 ui.add(
                     egui::ProgressBar::new(job.progress)
                         .desired_width(220.0)
                         .text(format!("{} {:.0}%", job.detail, 100.0 * job.progress)),
                 );
                 ui.label(RichText::new(&job.title).color(GOLD));
-            });
-        }
+            }
+        });
     });
 }
 
@@ -261,7 +358,7 @@ fn status_bar(ui: &mut egui::Ui, sh: &Arc<Shared>) {
                 return;
             }
         }
-        ui.label(RichText::new("Space: play/stop · L: loop on/off · [ and ]: loop start/end at the playhead · Left/Right arrows: back/forward 5 s").color(DIM));
+        ui.label(RichText::new("Space: play/stop · L: loop on/off · [ and ]: loop start/end at the playhead · Left/Right arrows: back/forward 5 s · Ctrl + and Ctrl −: bigger/smaller").color(DIM));
     });
 }
 
@@ -293,7 +390,7 @@ fn library(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui) {
         if ui
             .add(
                 egui::Button::new(
-                    RichText::new("＋  Import songs…")
+                    RichText::new("+  Import songs…")
                         .size(16.0)
                         .color(Color32::BLACK),
                 )
@@ -471,15 +568,22 @@ fn practice(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui) {
 
     ui.horizontal_top(|ui| {
         // left column: mixer, part, jam
+        // (scrolls when the interface size makes it taller than the window)
         ui.vertical(|ui| {
-            ui.set_width(330.0);
-            mixer(ui, sh, &song, part_idx);
-            ui.add_space(6.0);
-            part_card(ui, sh, st, &song, &mut part_idx);
-            ui.add_space(6.0);
-            jam_card(ui, sh, st);
-            ui.add_space(6.0);
-            export_card(ui, sh, st, &song);
+            ui.set_width(342.0);
+            egui::ScrollArea::vertical()
+                .id_salt("practice-left")
+                .auto_shrink([true, false])
+                .show(ui, |ui| {
+                    ui.set_width(330.0);
+                    mixer(ui, sh, &song, part_idx);
+                    ui.add_space(6.0);
+                    part_card(ui, sh, st, &song, &mut part_idx);
+                    ui.add_space(6.0);
+                    jam_card(ui, sh, st);
+                    ui.add_space(6.0);
+                    export_card(ui, sh, st, &song);
+                });
         });
         // notation
         ui.vertical(|ui| {
@@ -607,7 +711,7 @@ fn transport(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui, song: &Song) {
                     .fixed_decimals(0)
                     .suffix(" st"),
             )
-            .on_hover_text("Transpose in semitones (e.g. −1 to play an E♭-tuned song in standard)");
+            .on_hover_text("Transpose in semitones (e.g. −1 to play an Eb-tuned song in standard)");
             ui.add(
                 egui::DragValue::new(&mut p.s.cents)
                     .range(-50.0..=50.0)
@@ -1560,7 +1664,7 @@ fn staff_view(
             painter.text(
                 Pos2::new(x - line_gap * 1.1, y),
                 Align2::RIGHT_CENTER,
-                "♯",
+                "#",
                 FontId::proportional(line_gap * 1.4),
                 col,
             );
@@ -1751,6 +1855,42 @@ fn tuner_tab(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui) {
 fn settings(ui: &mut egui::Ui, sh: &Arc<Shared>) {
     let engine = sh.engine.lock().clone();
     let job = sh.job.lock().clone();
+    card(ui, |ui| {
+        ui.label(RichText::new("INTERFACE SIZE").strong().color(GOLD));
+        ui.label("Makes all the text, buttons, tab and notation bigger or smaller.");
+        ui.horizontal(|ui| {
+            // While dragging, hold the new size until release, so the
+            // slider doesn't rescale under the pointer.
+            let id = egui::Id::new("orpheus-size-drag");
+            let saved = sh.app.lock().ui_scale * 100.0;
+            let mut pct = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(saved);
+            let r = ui.add(
+                egui::Slider::new(&mut pct, MIN_SCALE * 100.0..=MAX_SCALE * 100.0)
+                    .step_by(5.0)
+                    .suffix("%"),
+            );
+            if r.dragged() {
+                ui.data_mut(|d| d.insert_temp(id, pct));
+            } else {
+                ui.data_mut(|d| d.remove::<f32>(id));
+                if r.changed() || r.drag_stopped() {
+                    set_scale(sh, pct / 100.0);
+                }
+            }
+            ui.separator();
+            size_buttons(ui, sh, false);
+        });
+        let mut fit = sh.app.lock().ui_fit;
+        if ui
+            .checkbox(&mut fit, "Grow with the window")
+            .on_hover_text("When the window is bigger than the normal layout (maximized or full screen), make everything bigger to fill it, rather than just adding empty space.")
+            .changed()
+        {
+            sh.app.lock().ui_fit = fit;
+        }
+        ui.label(RichText::new("Shortcuts: Ctrl + and Ctrl − anywhere, Ctrl 0 for 100%.").color(DIM).small());
+    });
+    ui.add_space(6.0);
     card(ui, |ui| {
         ui.label(RichText::new("STEM SEPARATION").strong().color(GOLD));
         ui.label("Orpheus splits songs with Demucs (htdemucs), running on this computer. It lives in its own Python environment, which Orpheus sets up once (a 1–3 GB download).");

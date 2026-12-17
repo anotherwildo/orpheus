@@ -40,3 +40,8 @@ strip = "symbols"
 # The analysis code is far too slow unoptimized; keep debug builds usable.
 [profile.dev.package."*"]
 opt-level = 2
+
+# egui-baseview with one change: it honours egui's zoom factor, so the
+# "Interface size" setting can make all text and controls bigger.
+[patch."https://github.com/BillyDM/egui-baseview.git"]
+egui-baseview = { path = "vendor/egui-baseview" }

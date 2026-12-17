@@ -129,6 +129,10 @@ pub struct AppState {
     pub backing: BackingOptions,
     pub octave_free: bool,
     pub accel: Accel,
+    /// Interface size multiplier (1.0 = 100%).
+    pub ui_scale: f32,
+    /// Grow text and controls with the window instead of just adding space.
+    pub ui_fit: bool,
 }
 
 impl Default for AppState {
@@ -146,6 +150,8 @@ impl Default for AppState {
             backing: BackingOptions::default(),
             octave_free: false,
             accel: Accel::Cpu,
+            ui_scale: 1.0,
+            ui_fit: true,
         }
     }
 }
