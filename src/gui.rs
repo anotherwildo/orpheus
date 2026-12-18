@@ -38,6 +38,7 @@ enum Tab {
     Practice,
     Tuner,
     Settings,
+    Help,
 }
 
 /// The part being practiced, ready to draw.
@@ -66,6 +67,7 @@ struct Ui {
     dragging_loop: Option<f64>,
     /// overview waveform: (song version, width, peak per column)
     wave: Option<(u64, usize, Vec<f32>)>,
+    wildo: Option<egui::TextureHandle>,
 }
 
 impl Default for Ui {
@@ -87,6 +89,7 @@ impl Default for Ui {
             export_parts: Vec::new(),
             dragging_loop: None,
             wave: None,
+            wildo: None,
         }
     }
 }
@@ -126,9 +129,20 @@ pub fn create(sh: Arc<Shared>, state: Arc<EguiState>) -> Option<Box<dyn Editor>>
                             .id_salt("settings")
                             .show(ui, |ui| settings(ui, &sh));
                     }
+                    Tab::Help => {
+                        egui::ScrollArea::vertical()
+                            .id_salt("help")
+                            .show(ui, |ui| help_tab(ui, st));
+                    }
                 });
         },
     )
+}
+
+fn help_tab(ui: &mut egui::Ui, st: &mut Ui) {
+    ui.add_space(6.0);
+    let guide = ("User guide on GitHub", "https://github.com/anotherwildo/orpheus#readme");
+    crate::support::panel(ui, &mut st.wildo, "Orpheus", GOLD, 160.0, guide);
 }
 
 fn style(ctx: &egui::Context) {
@@ -320,6 +334,7 @@ fn top_bar(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui) {
             (Tab::Practice, "Practice"),
             (Tab::Tuner, "Tuner"),
             (Tab::Settings, "Settings"),
+            (Tab::Help, "Help"),
         ] {
             if toggle(ui, st.tab == t, name, GOLD).clicked() {
                 st.tab = t;
