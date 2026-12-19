@@ -2,7 +2,7 @@
 # a source RPM made by .copr/Makefile. The build downloads the Rust crates
 # pinned in Cargo.lock, so it runs with networking on (copr-cli --enable-net on):
 # nih-plug pins two revisions of baseview, which `cargo vendor` can't bundle.
-%global fallback_version 0.1.0
+%global fallback_version 0.1.1
 %global debug_package %{nil}
 
 Name:           orpheus
@@ -74,5 +74,10 @@ cargo test --release --locked --lib
 %{_datadir}/icons/hicolor/scalable/apps/orpheus.svg
 
 %changelog
+* Sat Dec 19 2026 anotherwildo - 0.1.1-1
+- Interface size: zoom everything (A-/A+, Ctrl +/-, Settings slider, grows with the window)
+- install.sh builds the VST3 bundle from the CLAP library
+- Help: Support Wildo's World
+
 * Wed Dec 16 2026 anotherwildo - 0.1.0-1
 - First release
