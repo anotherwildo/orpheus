@@ -29,6 +29,11 @@ impl Accel {
     }
 
     fn index_url(self) -> Option<&'static str> {
+        // on a Mac, PyPI's PyTorch is the one to use: it runs on Apple Silicon's
+        // GPU (Metal), which the engine picks automatically
+        if cfg!(target_os = "macos") {
+            return None;
+        }
         match self {
             Accel::Nvidia => None, // PyPI's torch wheels ship with CUDA on Linux and Windows
             Accel::Amd => Some("https://download.pytorch.org/whl/rocm6.4"),
@@ -203,7 +208,11 @@ fn run_logged(cmd: &mut Command, log: &mut dyn FnMut(&str)) -> Result<(), String
 /// download is large (about 1 GB for CPU, 3 GB with CUDA).
 pub fn setup(accel: Accel, log: &mut dyn FnMut(&str)) -> Result<(), String> {
     let py =
-        system_python().ok_or("Python 3 isn't installed. On Fedora: sudo dnf install python3")?;
+        system_python().ok_or(if cfg!(target_os = "macos") {
+            "Python 3 isn't installed. Get it from python.org, or with Homebrew: brew install python"
+        } else {
+            "Python 3 isn't installed. On Fedora: sudo dnf install python3"
+        })?;
     std::fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
     if !venv_python().exists() {
         log("Creating the Python environment…");
