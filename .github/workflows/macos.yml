@@ -1,0 +1,67 @@
+# Orpheus for macOS (Apple Silicon and Intel in one): the app, the CLAP and the
+# VST3. The zip is kept as a build artifact, and attached to the release when a
+# v* tag is pushed.
+name: macOS
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust for both Mac processors
+        run: |
+          rustup update stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo test --release --lib
+      - name: Build (universal)
+        run: cargo xtask bundle-universal orpheus --release
+      - name: Package
+        run: |
+          set -e
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          out="dist/Orpheus"
+          mkdir -p "$out"
+          cp -R target/bundled/Orpheus.clap target/bundled/Orpheus.vst3 target/bundled/Orpheus.app "$out/"
+          # ad-hoc signatures: Apple Silicon won't run unsigned code at all
+          for f in "$out"/*; do codesign --force --deep -s - "$f"; done
+          lipo -info "$out/Orpheus.clap/Contents/MacOS/Orpheus"
+          {
+            echo "Orpheus for macOS (Apple Silicon and Intel)"
+            echo
+            echo "App: drag Orpheus.app to Applications. The first time, right-click it"
+            echo "and choose Open (it isn't notarized)."
+            echo "Plugins: copy Orpheus.clap to ~/Library/Audio/Plug-Ins/CLAP and"
+            echo "Orpheus.vst3 to ~/Library/Audio/Plug-Ins/VST3."
+            echo
+            echo "Stem separation needs Python 3 (python.org, or: brew install python)."
+            echo "Set it up from the app; on Apple Silicon it runs on the GPU."
+          } > "$out/README.txt"
+          (cd dist && ditto -c -k --keepParent Orpheus "Orpheus-$ver-macOS.zip")
+          echo "ZIP=dist/Orpheus-$ver-macOS.zip" >> $GITHUB_ENV
+      - name: Check the app runs
+        run: |
+          app="dist/Orpheus/Orpheus.app/Contents/MacOS/Orpheus"
+          lipo -info "$app"
+          # GitHub's Macs have no GPU, so this checks the program starts, not its window
+          "$app" --help | head -5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orpheus-macOS
+          path: ${{ env.ZIP }}
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "$ZIP" --clobber || gh release create "$GITHUB_REF_NAME" "$ZIP" --title "$GITHUB_REF_NAME"

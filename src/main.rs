@@ -95,8 +95,10 @@ fn main() {
         std::process::exit(code);
     }
     orpheus::STANDALONE.store(true, std::sync::atomic::Ordering::Relaxed);
-    // listen to the default input unless told otherwise
-    if !args.iter().any(|a| a.starts_with("--connect-jack-inputs"))
+    // listen to the default input unless told otherwise (JACK, on Linux; on
+    // macOS CoreAudio's default input is used as it is)
+    if cfg!(target_os = "linux")
+        && !args.iter().any(|a| a.starts_with("--connect-jack-inputs"))
         && !args.iter().any(|a| a == "--help" || a == "-h")
     {
         args.push("--connect-jack-inputs".into());
