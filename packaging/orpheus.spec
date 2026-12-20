@@ -2,7 +2,7 @@
 # a source RPM made by .copr/Makefile. The build downloads the Rust crates
 # pinned in Cargo.lock, so it runs with networking on (copr-cli --enable-net on):
 # nih-plug pins two revisions of baseview, which `cargo vendor` can't bundle.
-%global fallback_version 0.1.2
+%global fallback_version 0.2.0
 %global debug_package %{nil}
 
 Name:           orpheus
@@ -74,6 +74,10 @@ cargo test --release --locked --lib
 %{_datadir}/icons/hicolor/scalable/apps/orpheus.svg
 
 %changelog
+* Sun Dec 20 2026 anotherwildo - 0.2.0-1
+- Ask the Tutor (Help tab, standalone app): learn Orpheus with a local AI tutor
+  through Ollama, answering from its manual (optional: needs Ollama running)
+
 * Sat Dec 19 2026 anotherwildo - 0.1.2-1
 - macOS version (Apple Silicon and Intel): the app, CLAP and VST3
 

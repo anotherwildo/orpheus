@@ -8,6 +8,7 @@
 pub mod analysis;
 pub mod audio;
 mod gui;
+mod tutor;
 mod support;
 pub mod instruments;
 pub mod jam;
