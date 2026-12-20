@@ -68,6 +68,7 @@ struct Ui {
     /// overview waveform: (song version, width, peak per column)
     wave: Option<(u64, usize, Vec<f32>)>,
     wildo: Option<egui::TextureHandle>,
+    tutor: crate::tutor::Tutor,
 }
 
 impl Default for Ui {
@@ -90,9 +91,14 @@ impl Default for Ui {
             dragging_loop: None,
             wave: None,
             wildo: None,
+            tutor: Default::default(),
         }
     }
 }
+
+/// For Help › Ask the Tutor (standalone only): the manual and a map of the window.
+const TUTOR_MANUAL: &str = include_str!("../README.md");
+const TUTOR_MAP: &str = "- Top bar: the ORPHEUS tabs Library, Practice, Tuner, Settings and Help, and the open song\n- Library: your songs and importing new ones\n- Practice: stems, slow-down, loops, tab and sheet music, jam-along\n- Tuner\n- Settings";
 
 pub fn create(sh: Arc<Shared>, state: Arc<EguiState>) -> Option<Box<dyn Editor>> {
     create_egui_editor(
@@ -100,6 +106,7 @@ pub fn create(sh: Arc<Shared>, state: Arc<EguiState>) -> Option<Box<dyn Editor>>
         Ui::default(),
         |ctx, _| style(ctx),
         move |ctx, _setter, st| {
+            crate::tutor::window(ctx, &mut st.tutor, "Orpheus", TUTOR_MAP, TUTOR_MANUAL, GOLD);
             ctx.request_repaint();
             apply_zoom(ctx, &sh);
             let v = sh.song_version.load(Ordering::Relaxed);
@@ -142,6 +149,8 @@ pub fn create(sh: Arc<Shared>, state: Arc<EguiState>) -> Option<Box<dyn Editor>>
 fn help_tab(ui: &mut egui::Ui, st: &mut Ui) {
     ui.add_space(6.0);
     let guide = ("User guide on GitHub", "https://github.com/anotherwildo/orpheus#readme");
+    crate::tutor::help_button(ui, &mut st.tutor, crate::STANDALONE.load(Ordering::Relaxed), GOLD);
+    ui.add_space(4.0);
     crate::support::panel(ui, &mut st.wildo, "Orpheus", GOLD, 160.0, guide);
 }
 
