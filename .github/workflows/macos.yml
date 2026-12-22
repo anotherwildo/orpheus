@@ -4,10 +4,9 @@
 name: macOS
 
 on:
+  # Mac builds run for releases and by hand only (Actions tab, Run workflow)
   push:
-    branches: ["**"]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
