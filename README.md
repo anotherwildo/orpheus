@@ -127,7 +127,7 @@ orpheus --setup-stems cpu|nvidia|amd
 The macOS build (Apple Silicon and Intel) is on the
 [releases page](https://github.com/anotherwildo/orpheus/releases): the app, the
 CLAP and the VST3. Drag **Orpheus.app** to Applications; it isn't notarized, so
-the first time, right-click it and choose **Open**. The plugins go in
+the first time, open it once, then go to **System Settings > Privacy & Security** and click **Open Anyway**. The plugins go in
 `~/Library/Audio/Plug-Ins/CLAP` and `~/Library/Audio/Plug-Ins/VST3`.
 
 Stem separation needs Python 3 (from python.org, or `brew install python`); set

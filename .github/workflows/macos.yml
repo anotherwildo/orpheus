@@ -27,20 +27,33 @@ jobs:
       - name: Build (universal)
         run: cargo xtask bundle-universal orpheus --release
       - name: Package
+        env:
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           set -e
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           out="dist/Orpheus"
           mkdir -p "$out"
           cp -R target/bundled/Orpheus.clap target/bundled/Orpheus.vst3 target/bundled/Orpheus.app "$out/"
-          # ad-hoc signatures: Apple Silicon won't run unsigned code at all
-          for f in "$out"/*; do codesign --force --deep -s - "$f"; done
+          # macOS only lets an app use the audio input if it says why
+          /usr/libexec/PlistBuddy -c "Delete :NSMicrophoneUsageDescription" "$out/Orpheus.app/Contents/Info.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string Orpheus listens to your audio input." "$out/Orpheus.app/Contents/Info.plist"
+          # signed and notarized once the Apple secrets exist, ad-hoc until then
+          packaging/macos/sign.sh "$out"/*
           lipo -info "$out/Orpheus.clap/Contents/MacOS/Orpheus"
           {
             echo "Orpheus for macOS (Apple Silicon and Intel)"
             echo
-            echo "App: drag Orpheus.app to Applications. The first time, right-click it"
-            echo "and choose Open (it isn't notarized)."
+            echo "App: drag Orpheus.app to Applications."
+            if [ -z "$APPLE_CERT_P12" ]; then
+              echo "It isn't notarized, so the first time, open it, then go to System"
+              echo "Settings > Privacy & Security and click Open Anyway."
+            fi
             echo "Plugins: copy Orpheus.clap to ~/Library/Audio/Plug-Ins/CLAP and"
             echo "Orpheus.vst3 to ~/Library/Audio/Plug-Ins/VST3."
             echo
