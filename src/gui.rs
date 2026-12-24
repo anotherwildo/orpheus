@@ -1278,7 +1278,7 @@ fn export_card(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui, song: &Song) {
                 }
             };
             save(ExportKind::MusicXml, "Sheet music + tab", "musicxml", "MusicXML", "MusicXML: open in MuseScore, Guitar Pro, TuxGuitar or Dorico to print", ui);
-            save(ExportKind::Midi, "MIDI", "mid", "MIDI", "One track per part, with the song's real tempo map (lines up with the recording in Bitwig)", ui);
+            save(ExportKind::Midi, "MIDI", "mid", "MIDI", "One track per part, with the song's real tempo map (lines up with the recording in your DAW)", ui);
             save(ExportKind::ChordChart, "Chord chart", "txt", "Text", "Chords, four bars to a line", ui);
             save(ExportKind::Stem, "Audio (as mixed)", "wav", "WAV", "The stems as you have them mixed now, e.g. a backing track without your part", ui);
         });
@@ -1870,7 +1870,14 @@ fn tuner_tab(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui) {
     if !crate::STANDALONE.load(Ordering::Relaxed) {
         ui.label(RichText::new("The tuner listens to this track's input.").color(DIM));
     } else {
-        ui.label(RichText::new("The tuner listens to the default input. Use qpwgraph, or start with --connect-jack-inputs, to pick another.").color(DIM));
+        let pick = if cfg!(target_os = "macos") {
+            "Pick another in System Settings > Sound, then reopen Orpheus."
+        } else if cfg!(windows) {
+            "Pick another in Settings > System > Sound, then reopen Orpheus."
+        } else {
+            "Use qpwgraph, or start with --connect-jack-inputs, to pick another."
+        };
+        ui.label(RichText::new(format!("The tuner listens to the default input. {pick}")).color(DIM));
     }
 }
 
@@ -1938,9 +1945,12 @@ fn settings(ui: &mut egui::Ui, sh: &Arc<Shared>) {
             }
         });
         let mut accel = sh.app.lock().accel;
+        if !Accel::choices().contains(&accel) {
+            accel = Accel::Cpu;
+        }
         ui.horizontal(|ui| {
             ui.label("Run it on");
-            for a in [Accel::Nvidia, Accel::Amd, Accel::Cpu] {
+            for &a in Accel::choices() {
                 ui.radio_value(&mut accel, a, a.label());
             }
         });

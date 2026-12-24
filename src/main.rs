@@ -1,12 +1,30 @@
 //! The standalone app. Audio goes through JACK (PipeWire provides it on
-//! Fedora), with your instrument on the input for the tuner and scoring.
+//! Fedora), CoreAudio on macOS, or WASAPI (or JACK, if it's running) on Windows,
+//! with your instrument on the input for the tuner and scoring.
 //!
 //! It also works from the command line, without the window:
 //!   orpheus --import SONG [--no-stems] [--musicxml OUT.musicxml] [--midi OUT.mid]
 //!   orpheus --setup-stems [cpu|nvidia|amd]
 
+// no console window behind the app
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use nih_plug::prelude::*;
 use std::path::PathBuf;
+
+/// A Windows app without a console window can still write to the terminal it was
+/// started from.
+fn use_terminal() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn AttachConsole(process: u32) -> i32;
+        }
+        const PARENT: u32 = u32::MAX;
+        unsafe { AttachConsole(PARENT) };
+    }
+}
 
 fn cli(args: &[String]) -> Option<i32> {
     if let Some(k) = args.iter().position(|a| a == "--setup-stems") {
@@ -91,18 +109,34 @@ fn cli(args: &[String]) -> Option<i32> {
 
 fn main() {
     let mut args: Vec<String> = std::env::args().collect();
+    if args.len() > 1 {
+        use_terminal();
+    }
     if let Some(code) = cli(&args) {
         std::process::exit(code);
     }
     orpheus::STANDALONE.store(true, std::sync::atomic::Ordering::Relaxed);
-    // listen to the default input unless told otherwise (JACK, on Linux; on
-    // macOS CoreAudio's default input is used as it is)
-    if cfg!(target_os = "linux")
-        && !args.iter().any(|a| a.starts_with("--connect-jack-inputs"))
-        && !args.iter().any(|a| a == "--help" || a == "-h")
-    {
-        args.push("--connect-jack-inputs".into());
-        args.push("system:capture_1,system:capture_2".into());
+    // listen to the default input unless told otherwise
+    let given = |args: &[String], name: &str| args.iter().any(|a| a.starts_with(name));
+    if !args.iter().any(|a| a == "--help" || a == "-h") {
+        if cfg!(target_os = "linux") && !given(&args, "--connect-jack-inputs") {
+            args.push("--connect-jack-inputs".into());
+            args.push("system:capture_1,system:capture_2".into());
+        }
+        // "default" is an addition of ours: see packaging/native-audio.sh
+        if option_env!("NATIVE_AUDIO").is_some() && !given(&args, "--input-device") {
+            args.push("--input-device".into());
+            args.push("default".into());
+        }
+    }
+    // a Windows app has no terminal to write to, so say what went wrong in a file
+    if cfg!(windows) && std::env::var_os("NIH_LOG").is_none() {
+        let dir = orpheus::analysis::stems::data_dir();
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let log = dir.join("log.txt");
+            let _ = std::fs::remove_file(&log);
+            std::env::set_var("NIH_LOG", log);
+        }
     }
     nih_export_standalone_with_args::<orpheus::Orpheus, _>(args);
 }
