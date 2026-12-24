@@ -25,7 +25,9 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: cargo test --release --lib
       - name: Build (universal)
-        run: cargo xtask bundle-universal orpheus --release
+        run: |
+          eval "$(packaging/native-audio.sh)"     # so the app hears the default input
+          cargo xtask bundle-universal orpheus --release --config "$NATIVE_AUDIO_CONFIG"
       - name: Package
         env:
           APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
@@ -57,7 +59,7 @@ jobs:
             echo "Plugins: copy Orpheus.clap to ~/Library/Audio/Plug-Ins/CLAP and"
             echo "Orpheus.vst3 to ~/Library/Audio/Plug-Ins/VST3."
             echo
-            echo "Stem separation needs Python 3 (python.org, or: brew install python)."
+            echo "Stem separation needs Python 3 3.10 or newer (python.org, or: brew install python)."
             echo "Set it up from the app; on Apple Silicon it runs on the GPU."
           } > "$out/README.txt"
           (cd dist && ditto -c -k --keepParent Orpheus "Orpheus-$ver-macOS.zip")

@@ -10,7 +10,14 @@ const SIDE: usize = 192;
 static RGBA: &[u8] = include_bytes!("../assets/wildos-world-192.rgba");
 
 pub fn open(url: &str) {
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    let cmd = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(cmd).arg(url).spawn();
 }
 
 /// `side` is the image's size in points; `guide` is a link to the app's documentation.

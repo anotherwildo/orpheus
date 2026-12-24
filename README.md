@@ -124,6 +124,9 @@ orpheus --setup-stems cpu|nvidia|amd
 
 ## On a Mac
 
+The app plays your default input and output (System Settings > Sound) and asks to use the
+microphone the first time.
+
 The macOS build (Apple Silicon and Intel) is on the
 [releases page](https://github.com/anotherwildo/orpheus/releases): the app, the
 CLAP and the VST3. Drag **Orpheus.app** to Applications; it isn't notarized, so
@@ -132,6 +135,23 @@ the first time, open it once, then go to **System Settings > Privacy & Security*
 
 Stem separation needs Python 3 (from python.org, or `brew install python`); set
 it up from the app as on Linux. On Apple Silicon, Demucs runs on the GPU.
+
+## On Windows
+
+For Windows 10 or 11, run `Orpheus-…-Windows-Setup.exe` from the
+[releases page](https://github.com/anotherwildo/orpheus/releases). It installs the app
+and, if you leave them ticked, the CLAP and VST3 plugins. Until it's signed, Windows
+warns you: click **More info**, then **Run anyway**.
+
+- **Stem separation** needs [Python](https://www.python.org/downloads/) 3.10 or newer; 3.12
+  is a good choice. Then set it up from **Settings** in Orpheus. It can run on an NVIDIA
+  card or the CPU (PyTorch has no AMD version for Windows).
+- **Sound:** the app uses Windows's default input and output. That adds some delay to what
+  you play, so if you play along through Orpheus, use the plugin in a DAW with your
+  interface's ASIO driver, or start [JACK](https://jackaudio.org) before the app.
+- Your songs and the stem engine are in `%LOCALAPPDATA%\orpheus`, with a `log.txt` that says
+  which devices were opened. Uninstalling leaves that folder, so your songs are safe;
+  delete it yourself if you don't want them.
 
 ## How good is the transcription?
 
