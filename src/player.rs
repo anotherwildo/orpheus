@@ -1,10 +1,12 @@
 //! The playback engine, run on the audio thread: mixes the stems (with mute,
 //! solo and level), stretches them with Signalsmith Stretch so tempo and
 //! pitch are independent, loops A–B with a count-in and a speed trainer,
-//! and adds a click and the generated backing track.
+//! and adds a click and the generated backing track. The standalone
+//! metronome plays through it too, in place of a song.
 
 use crate::analysis::beats::BeatGrid;
 use crate::audio::{Stereo, SR};
+use crate::metronome::{self, Metronome};
 use serde::{Deserialize, Serialize};
 use signalsmith_stretch::Stretch;
 use std::sync::Arc;
@@ -60,6 +62,7 @@ pub struct Settings {
     pub monitor_gain: f32,
     pub master: f32,
     pub trainer: Trainer,
+    pub metronome: metronome::Settings,
 }
 
 impl Default for Settings {
@@ -80,6 +83,7 @@ impl Default for Settings {
             monitor_gain: 1.0,
             master: 1.0,
             trainer: Trainer::default(),
+            metronome: Default::default(),
         }
     }
 }
@@ -93,6 +97,8 @@ pub struct Player {
     /// source position in 44.1 kHz frames (what's being fed to the stretcher)
     pub pos: f64,
     pub playing: bool,
+    /// plays instead of the song, never along with it
+    pub metronome: Metronome,
     /// output frames of count-in left, and when its clicks fall
     count_left: usize,
     count_step: usize,
@@ -103,8 +109,10 @@ pub struct Player {
     inbuf: Vec<f32>,
     outbuf: Vec<f32>,
     carry: f64,
-    click_phase: Option<(usize, bool)>,
-    pending_clicks: Vec<(usize, bool)>,
+    /// the click sounding now: samples played, accented, level
+    click_phase: Option<(usize, bool, f32)>,
+    /// clicks in this block: sample, accented, level
+    pending_clicks: Vec<(usize, bool, f32)>,
     /// set when the trainer changes the speed, for the screen
     pub speed_changed: bool,
     pub ended: bool,
@@ -122,6 +130,7 @@ impl Player {
             length: 0,
             pos: 0.0,
             playing: false,
+            metronome: Metronome::default(),
             count_left: 0,
             count_step: 0,
             loops_done: 0,
@@ -202,6 +211,7 @@ impl Player {
             self.s.speed = self.s.trainer.start;
             self.speed_changed = true;
         }
+        self.metronome.stop();
         self.loops_done = 0;
         self.playing = true;
         if self.s.count_in {
@@ -220,6 +230,12 @@ impl Player {
     pub fn stop(&mut self) {
         self.playing = false;
         self.count_left = 0;
+    }
+
+    /// Start the metronome, stopping the song if it's playing.
+    pub fn start_metronome(&mut self) {
+        self.stop();
+        self.metronome.start();
     }
 
     fn update_stretch(&mut self) {
@@ -264,9 +280,9 @@ impl Player {
         }
     }
 
-    fn click(&mut self, at: usize, accent: bool) {
+    fn click(&mut self, at: usize, accent: bool, gain: f32) {
         if self.pending_clicks.len() < self.pending_clicks.capacity() {
-            self.pending_clicks.push((at, accent));
+            self.pending_clicks.push((at, accent, gain));
         }
     }
 
@@ -286,7 +302,7 @@ impl Player {
             for i in 0..k {
                 let e = elapsed + i;
                 if e % self.count_step.max(1) == 0 {
-                    self.click(i, e == 0);
+                    self.click(i, e == 0, self.s.click_gain);
                 }
             }
             self.count_left -= k;
@@ -341,7 +357,7 @@ impl Player {
                             .rem_euclid(self.grid.beats_per_bar.max(1) as i64)
                             == 0;
                         if out_off < n {
-                            self.click(out_off, accent);
+                            self.click(out_off, accent, self.s.click_gain);
                         }
                         i += 1;
                     }
@@ -365,19 +381,25 @@ impl Player {
             }
         }
 
+        let mut metronome = std::mem::take(&mut self.metronome);
+        let m = self.s.metronome.clone();
+        metronome.advance(&m, self.host_sr, n, |at, accent| {
+            self.click(at, accent, m.gain)
+        });
+        self.metronome = metronome;
+
         // click sound: a short decaying sine, higher on the downbeat
         let mut clicks = std::mem::take(&mut self.pending_clicks);
         clicks.sort_unstable_by_key(|c| c.0);
-        let g = self.s.click_gain;
         let sr = self.host_sr as f32;
         let mut ci = 0;
         let mut cur = self.click_phase;
         for i in 0..n {
             while ci < clicks.len() && clicks[ci].0 == i {
-                cur = Some((0, clicks[ci].1));
+                cur = Some((0, clicks[ci].1, clicks[ci].2));
                 ci += 1;
             }
-            if let Some((k, acc)) = cur {
+            if let Some((k, acc, g)) = cur {
                 let len = (0.03 * sr) as usize;
                 if k >= len {
                     cur = None;
@@ -390,7 +412,7 @@ impl Player {
                     * (1.0 - k as f32 / len as f32).powi(2);
                 l[i] += v;
                 r[i] += v;
-                cur = Some((k + 1, acc));
+                cur = Some((k + 1, acc, g));
             }
         }
         self.click_phase = cur;
@@ -539,6 +561,76 @@ mod tests {
         p.play();
         run(&mut p, 3.0, sr);
         assert!((p.s.speed - 0.7).abs() < 1e-6);
+    }
+
+    /// Where the clicks start in a rendering, and how long each one's wave is.
+    fn heard(out: &[f32]) -> Vec<(usize, usize)> {
+        let mut v: Vec<(usize, usize)> = Vec::new();
+        let mut quiet = usize::MAX;
+        for (i, w) in out.windows(2).enumerate() {
+            if w[1] != 0.0 && quiet > 1000 {
+                let up = |from: usize| {
+                    (from..out.len() - 1).find(|&k| out[k] <= 0.0 && out[k + 1] > 0.0)
+                };
+                let a = up(i).unwrap();
+                v.push((i, up(a + 1).unwrap() - a));
+            }
+            quiet = if w[1] == 0.0 { quiet.saturating_add(1) } else { 0 };
+        }
+        v
+    }
+
+    #[test]
+    fn metronome_plays_without_a_song() {
+        let sr = 48000.0;
+        let mut p = Player::new(sr, 512);
+        p.s.metronome.set_bpm(150.0);
+        p.s.metronome.beats = 3;
+        assert!(run(&mut p, 0.5, sr).iter().all(|&v| v == 0.0));
+        p.start_metronome();
+        let got = heard(&run(&mut p, 4.0, sr));
+        assert_eq!(got.len(), 10, "{got:?}");
+        for (i, &(at, wave)) in got.iter().enumerate() {
+            assert!(at.abs_diff(i * 19200) <= 2, "{got:?}");
+            // 1500 Hz on beat 1, 1000 Hz on the others
+            let want = if i % 3 == 0 { 32 } else { 48 };
+            assert!(wave.abs_diff(want) <= 1, "{got:?}");
+        }
+        p.metronome.stop();
+        run(&mut p, 0.1, sr);
+        assert!(run(&mut p, 1.0, sr).iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn metronome_and_song_take_turns() {
+        let sr = 44100.0;
+        let mut p = Player::new(sr, 512);
+        p.start_metronome();
+        p.play(); // no song: nothing to play, so the metronome carries on
+        assert!(p.metronome.playing());
+        p.load(
+            vec![(
+                Arc::new(tone(220.0, 4.0)),
+                StemMix {
+                    name: "a".into(),
+                    gain: 1.0,
+                    mute: false,
+                    solo: false,
+                },
+            )],
+            BeatGrid::steady(120.0, 0.0, 4.0, 4),
+        );
+        p.play();
+        assert!(p.playing && !p.metronome.playing());
+        p.start_metronome();
+        assert!(!p.playing && p.metronome.playing());
+    }
+
+    #[test]
+    fn settings_from_before_the_metronome_still_load() {
+        let s: Settings = serde_json::from_str(r#"{"speed":0.5,"click":true}"#).unwrap();
+        assert_eq!(s.speed, 0.5);
+        assert_eq!(s.metronome, metronome::Settings::default());
     }
 
     #[test]

@@ -1,10 +1,11 @@
 //! The window: Library (import and open songs), Practice (mixer, transport,
 //! loop and speed trainer, the scrolling tab/notation for your part, jam
-//! scoring, exports), Tuner, and Settings (stem separation setup).
+//! scoring, exports), Metronome, Tuner, and Settings (stem separation setup).
 
 use crate::analysis::stems::{Accel, Model};
 use crate::instruments::{note_name, DrumPiece, Instrument, Note};
 use crate::jam::{Mark, OnsetFollower, Scorer, STYLES};
+use crate::metronome::{TapTempo, MAX_BPM, MIN_BPM, SIGNATURES};
 use crate::project::Song;
 use crate::tab::{self, TabEvent, TabSettings};
 use crate::tuner::{self, Yin};
@@ -36,6 +37,7 @@ enum Tab {
     #[default]
     Library,
     Practice,
+    Metronome,
     Tuner,
     Settings,
     Help,
@@ -69,6 +71,8 @@ struct Ui {
     wave: Option<(u64, usize, Vec<f32>)>,
     wildo: Option<egui::TextureHandle>,
     tutor: crate::tutor::Tutor,
+    taps: TapTempo,
+    started: std::time::Instant,
 }
 
 impl Default for Ui {
@@ -92,13 +96,15 @@ impl Default for Ui {
             wave: None,
             wildo: None,
             tutor: Default::default(),
+            taps: TapTempo::default(),
+            started: std::time::Instant::now(),
         }
     }
 }
 
 /// For Help › Ask the Tutor (standalone only): the manual and a map of the window.
 const TUTOR_MANUAL: &str = include_str!("../README.md");
-const TUTOR_MAP: &str = "- Top bar: the ORPHEUS tabs Library, Practice, Tuner, Settings and Help, and the open song\n- Library: your songs and importing new ones\n- Practice: stems, slow-down, loops, tab and sheet music, jam-along\n- Tuner\n- Settings";
+const TUTOR_MAP: &str = "- Top bar: the ORPHEUS tabs Library, Practice, Metronome, Tuner, Settings and Help, and the open song\n- Library: your songs and importing new ones\n- Practice: stems, slow-down, loops, tab and sheet music, jam-along\n- Metronome: a click without a song, with tempo, tap tempo, time signature, accent and volume\n- Tuner\n- Settings";
 
 pub fn create(sh: Arc<Shared>, state: Arc<EguiState>) -> Option<Box<dyn Editor>> {
     create_egui_editor(
@@ -124,12 +130,18 @@ pub fn create(sh: Arc<Shared>, state: Arc<EguiState>) -> Option<Box<dyn Editor>>
                 .show(ctx, |ui| top_bar(ui, &sh, st));
             egui::TopBottomPanel::bottom("status")
                 .frame(frame(PANEL))
-                .show(ctx, |ui| status_bar(ui, &sh));
+                .show(ctx, |ui| status_bar(ui, &sh, st.tab));
             egui::CentralPanel::default()
                 .frame(frame(BG))
                 .show(ctx, |ui| match st.tab {
                     Tab::Library => library(ui, &sh, st),
                     Tab::Practice => practice(ui, &sh, st),
+                    Tab::Metronome => {
+                        egui::ScrollArea::vertical()
+                            .id_salt("metronome")
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| metronome_tab(ui, &sh, st));
+                    }
                     Tab::Tuner => tuner_tab(ui, &sh, st),
                     Tab::Settings => {
                         egui::ScrollArea::vertical()
@@ -335,26 +347,15 @@ fn listen(sh: &Shared, st: &mut Ui) {
 // ---------------------------------------------------------------- top bar
 
 fn top_bar(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui) {
+    // at big interface sizes the tabs get a row of their own, so they don't
+    // run into the size buttons
+    let two_rows = ui.available_width() < 620.0;
     ui.horizontal(|ui| {
         ui.label(RichText::new("ORPHEUS").size(20.0).strong().color(GOLD));
         ui.separator();
-        for (t, name) in [
-            (Tab::Library, "Library"),
-            (Tab::Practice, "Practice"),
-            (Tab::Tuner, "Tuner"),
-            (Tab::Settings, "Settings"),
-            (Tab::Help, "Help"),
-        ] {
-            if toggle(ui, st.tab == t, name, GOLD).clicked() {
-                st.tab = t;
-            }
-        }
-        ui.separator();
-        if let Some(s) = sh.song.lock().as_ref() {
-            ui.label(RichText::new(s.display_name()).strong().color(INK));
-            if let Some(k) = s.key {
-                ui.label(RichText::new(format!("{} · {:.0} BPM", k.name(), s.grid.bpm)).color(DIM));
-            }
+        if !two_rows {
+            tabs(ui, st);
+            ui.separator();
         }
         let job = sh.job.lock().clone();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -369,11 +370,40 @@ fn top_bar(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui) {
                 );
                 ui.label(RichText::new(&job.title).color(GOLD));
             }
+            // the song gets what's left
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if let Some(s) = sh.song.lock().as_ref() {
+                    let name = RichText::new(s.display_name()).strong().color(INK);
+                    ui.add(egui::Label::new(name).truncate());
+                    if let Some(k) = s.key.filter(|_| ui.available_width() > 60.0) {
+                        let info = format!("{} · {:.0} BPM", k.name(), s.grid.bpm);
+                        ui.add(egui::Label::new(RichText::new(info).color(DIM)).truncate());
+                    }
+                }
+            });
         });
     });
+    if two_rows {
+        ui.horizontal_wrapped(|ui| tabs(ui, st));
+    }
 }
 
-fn status_bar(ui: &mut egui::Ui, sh: &Arc<Shared>) {
+fn tabs(ui: &mut egui::Ui, st: &mut Ui) {
+    for (t, name) in [
+        (Tab::Library, "Library"),
+        (Tab::Practice, "Practice"),
+        (Tab::Metronome, "Metronome"),
+        (Tab::Tuner, "Tuner"),
+        (Tab::Settings, "Settings"),
+        (Tab::Help, "Help"),
+    ] {
+        if toggle(ui, st.tab == t, name, GOLD).clicked() {
+            st.tab = t;
+        }
+    }
+}
+
+fn status_bar(ui: &mut egui::Ui, sh: &Arc<Shared>, tab: Tab) {
     ui.horizontal(|ui| {
         let msg = sh.status.lock().clone();
         if let Some((m, t)) = msg {
@@ -381,6 +411,10 @@ fn status_bar(ui: &mut egui::Ui, sh: &Arc<Shared>) {
                 ui.label(RichText::new(m).color(INK));
                 return;
             }
+        }
+        if tab == Tab::Metronome {
+            ui.label(RichText::new("Space: start/stop · T: tap the tempo · Up/Down arrows: faster/slower · Ctrl + and Ctrl −: bigger/smaller").color(DIM));
+            return;
         }
         ui.label(RichText::new("Space: play/stop · L: loop on/off · [ and ]: loop start/end at the playhead · Left/Right arrows: back/forward 5 s · Ctrl + and Ctrl −: bigger/smaller").color(DIM));
     });
@@ -1702,6 +1736,170 @@ fn staff_view(
                 DIM,
             );
         }
+    }
+}
+
+// ---------------------------------------------------------------- metronome
+
+fn metronome_tab(ui: &mut egui::Ui, sh: &Arc<Shared>, st: &mut Ui) {
+    use egui::Key;
+    let now = st.started.elapsed().as_secs_f64();
+    let mut toggle_play = false;
+    let mut tap = false;
+    let mut nudge = 0.0;
+    if !ui.ctx().wants_keyboard_input() {
+        ui.input(|i| {
+            toggle_play = i.key_pressed(Key::Space);
+            // holding T down mustn't count as tapping
+            tap = i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: Key::T, pressed: true, repeat: false, .. })
+            });
+            nudge = i.num_presses(Key::ArrowUp) as f64 - i.num_presses(Key::ArrowDown) as f64;
+        });
+    }
+
+    // work on a copy, so drawing never keeps the audio thread waiting
+    let (mut m, playing, beat) = {
+        let p = sh.player.lock();
+        (p.s.metronome.clone(), p.metronome.playing(), p.metronome.beat())
+    };
+    let before = m.clone();
+    let gap = ui.spacing().item_spacing.x;
+    // at big interface sizes, keep Start in view without scrolling
+    let fit = (ui.clip_rect().height() / 420.0).clamp(0.4, 1.0);
+    card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        beat_lights(ui, m.beats, m.accent, beat, 84.0 * fit);
+        ui.vertical_centered(|ui| {
+            ui.label(
+                RichText::new(format!("{:.0}", m.bpm))
+                    .size(88.0 * fit)
+                    .strong()
+                    .color(INK),
+            );
+            let what = match m.unit {
+                8 => "eighth-note clicks a minute",
+                _ => "beats a minute (BPM)",
+            };
+            ui.label(RichText::new(what).size(16.0).color(INK));
+        });
+        ui.add_space(8.0);
+        let w = (ui.available_width() - gap) / 2.0;
+        ui.horizontal(|ui| {
+            let (label, fill) = if playing {
+                ("⏹ Stop", LYRE)
+            } else {
+                ("▶ Start", GOLD)
+            };
+            toggle_play |= big_button(ui, label, fill, w).clicked();
+            // a tap counts when the button goes down, not when it's let go
+            let r = big_button(ui, "Tap tempo", GOOD, w)
+                .on_hover_text("Click along with the music, or press T, to set the tempo");
+            tap |= r.contains_pointer() && ui.input(|i| i.pointer.primary_pressed());
+        });
+        ui.add_space(8.0);
+        let w = (ui.available_width() - 3.0 * gap) / 4.0;
+        ui.horizontal(|ui| {
+            for d in [-5.0, -1.0, 1.0, 5.0] {
+                let label = if d < 0.0 {
+                    format!("− {}", -d)
+                } else {
+                    format!("+ {d}")
+                };
+                if big_button(ui, &label, CELL, w).clicked() {
+                    nudge += d;
+                }
+            }
+        });
+        ui.add_space(8.0);
+        ui.spacing_mut().slider_width = ui.available_width() - 2.0 * gap;
+        let mut bpm = m.bpm;
+        let slider = egui::Slider::new(&mut bpm, MIN_BPM..=MAX_BPM).show_value(false);
+        if ui.add(slider).changed() {
+            m.set_bpm(bpm);
+        }
+    });
+    ui.add_space(6.0);
+    card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new("TIME SIGNATURE").strong().color(GOLD));
+        ui.horizontal_wrapped(|ui| {
+            for (beats, unit) in SIGNATURES {
+                let on = (m.beats, m.unit) == (beats, unit);
+                let text = RichText::new(format!("{beats}/{unit}"))
+                    .size(18.0)
+                    .color(if on { Color32::BLACK } else { INK });
+                let b = egui::Button::new(text)
+                    .fill(if on { GOLD } else { CELL })
+                    .min_size(Vec2::new(62.0, 36.0));
+                if ui.add(b).clicked() {
+                    (m.beats, m.unit) = (beats, unit);
+                }
+            }
+        });
+        ui.add_space(6.0);
+        ui.checkbox(&mut m.accent, RichText::new("Accent beat 1").size(16.0).color(INK));
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Volume").size(16.0).color(INK));
+            ui.spacing_mut().slider_width = (ui.available_width() - 2.0 * gap).min(300.0);
+            ui.add(egui::Slider::new(&mut m.gain, 0.0..=1.0).show_value(false));
+        });
+    });
+
+    if nudge != 0.0 {
+        m.set_bpm(m.bpm + nudge);
+    }
+    if tap {
+        if let Some(bpm) = st.taps.tap(now) {
+            m.set_bpm(bpm);
+        }
+    }
+    if m != before || toggle_play {
+        let mut p = sh.player.lock();
+        p.s.metronome = m;
+        if toggle_play {
+            if playing {
+                p.metronome.stop();
+            } else {
+                p.start_metronome();
+            }
+        }
+    }
+}
+
+fn big_button(ui: &mut egui::Ui, text: &str, fill: Color32, width: f32) -> egui::Response {
+    let ink = if fill == CELL { INK } else { Color32::BLACK };
+    ui.add(
+        egui::Button::new(RichText::new(text).size(20.0).color(ink))
+            .fill(fill)
+            .min_size(Vec2::new(width, 48.0)),
+    )
+}
+
+/// A numbered light for each beat of the bar; the one sounding is lit.
+fn beat_lights(ui: &mut egui::Ui, beats: u32, accent: bool, now: Option<u32>, size: f32) {
+    let w = ui.available_width();
+    let step = (w / beats as f32).min(size);
+    let r = step * 0.42;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 2.0 * r + 8.0), Sense::hover());
+    let left = rect.center().x - step * (beats as f32 - 1.0) / 2.0;
+    for i in 0..beats {
+        let c = Pos2::new(left + step * i as f32, rect.center().y);
+        let lit = now == Some(i);
+        let strong = accent && i == 0;
+        let color = if strong { GOLD } else { LYRE };
+        ui.painter()
+            .circle_filled(c, r, if lit { color } else { CELL });
+        if strong {
+            ui.painter().circle_stroke(c, r, Stroke::new(3.0_f32, GOLD));
+        }
+        ui.painter().text(
+            c,
+            Align2::CENTER_CENTER,
+            i + 1,
+            FontId::proportional(r),
+            if lit { Color32::BLACK } else { INK },
+        );
     }
 }
 

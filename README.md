@@ -4,7 +4,8 @@ Learn songs by ear. Import a song and Orpheus splits it into stems, transcribes
 each part to tab or notation, and works out the beat, key and chords. Then you
 can practice it: slow it down without changing the pitch, loop the hard part
 with a count-in and a speed trainer, mute your part and play along, get
-scored, jam over a generated backing band, and tune up. It works as an
+scored, jam over a generated backing band, and tune up. There's also a
+metronome for practicing without a song. It works as an
 **app** and as a **CLAP / VST3 plugin** for Bitwig and other DAWs.
 
 ![Orpheus](docs/screenshot.png)
@@ -50,6 +51,9 @@ scored, jam over a generated backing band, and tune up. It works as an
     timing.
   - *Backing band* plays drums, bass and pads generated from the song's
     chords, in straight, half-time, shuffle or ballad style.
+- **Metronome.** A steady click that doesn't need a song: 20 to 300 BPM, tap
+  tempo, time signatures from 2/4 to 12/8, an accent on beat 1 that you can
+  turn off, and a light for each beat.
 - **Tuner.** A chromatic tuner with presets for every instrument and tuning,
   including concert tuning notes for horns. You can set A4 from 415 to 466 Hz.
 - **Export.** You can export:
@@ -106,7 +110,16 @@ the index URL from pytorch.org before setting up.
    - Press **Space** to play or stop. **L** turns the loop on and off, and
      **[** and **]** set the loop's start and end at the playhead.
    - Turn on **Mute my part** and **Jam score**, and play along.
-3. **Tuner.** Plug in through your interface or your Waza and tune up.
+3. **Metronome.**
+   - Press **Space** to start or stop. Set the tempo with the slider, the
+     **−** and **+** buttons or the **Up** and **Down** arrows, or press
+     **T** (or **Tap tempo**) along with the music.
+   - The tempo counts clicks, so in 6/8 it's the number of eighth notes a
+     minute.
+   - It keeps going when you switch pages, so you can use it with the tuner.
+     Playing a song stops it, and starting it stops the song.
+   - In Bitwig it runs at its own tempo and doesn't follow the transport.
+4. **Tuner.** Plug in through your interface or your Waza and tune up.
 
 In the **app**, audio goes through JACK, which PipeWire provides on Fedora.
 Your instrument comes in on the default input; to use another input, run

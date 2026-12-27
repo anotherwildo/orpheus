@@ -2,8 +2,8 @@
 //! (vocals, drums, bass, guitar, piano, other), transcribed to tab and sheet
 //! music, and ready to practice with: slow it down without changing pitch,
 //! loop a section with a speed trainer, mute your part and play along, get
-//! scored, jam over a generated backing band, and tune up. Runs as an app
-//! and as a CLAP/VST3 plugin.
+//! scored, jam over a generated backing band, use the metronome, and tune up.
+//! Runs as an app and as a CLAP/VST3 plugin.
 
 pub mod analysis;
 pub mod audio;
@@ -12,6 +12,7 @@ mod tutor;
 mod support;
 pub mod instruments;
 pub mod jam;
+pub mod metronome;
 pub mod player;
 pub mod project;
 pub mod score;
@@ -564,12 +565,15 @@ impl Plugin for Orpheus {
         cfg: &BufferConfig,
         _ctx: &mut impl InitContext<Self>,
     ) -> bool {
+        // The app is told its --period-size (512), but JACK and PipeWire can send
+        // bigger blocks than that, so leave room for them.
+        let max_block = (cfg.max_buffer_size as usize).max(8192);
         self.shared
             .player
             .lock()
-            .set_sample_rate(cfg.sample_rate as f64, cfg.max_buffer_size as usize);
+            .set_sample_rate(cfg.sample_rate as f64, max_block);
         self.shared.input.lock().sample_rate = cfg.sample_rate;
-        self.scratch = vec![0.0; cfg.max_buffer_size as usize * 2];
+        self.scratch = vec![0.0; max_block * 2];
         start_worker(&self.shared);
         true
     }
