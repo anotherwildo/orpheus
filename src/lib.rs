@@ -2,8 +2,8 @@
 //! (vocals, drums, bass, guitar, piano, other), transcribed to tab and sheet
 //! music, and ready to practice with: slow it down without changing pitch,
 //! loop a section with a speed trainer, mute your part and play along, get
-//! scored, jam over a generated backing band, and tune up. Runs as an app
-//! and as a CLAP/VST3 plugin.
+//! scored, jam over a generated backing band, use the metronome, and tune up.
+//! Runs as an app and as a CLAP/VST3 plugin.
 
 pub mod analysis;
 pub mod audio;
@@ -12,6 +12,7 @@ mod tutor;
 mod support;
 pub mod instruments;
 pub mod jam;
+pub mod metronome;
 pub mod player;
 pub mod project;
 pub mod score;
